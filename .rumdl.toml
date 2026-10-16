@@ -1,0 +1,26 @@
+[global]
+flavor = "standard"
+enable = ["all"]
+disable = ["MD063", "MD036"]
+exclude = [
+  ".git",
+  ".github",
+  ".rumdl_cache",
+  "node_modules",
+  "vendor",
+  "dist",
+  "build",
+  "frontend/dist",
+  "frontend/node_modules",
+]
+line_length = 80
+respect_gitignore = true
+
+[MD060]
+enabled = true
+style = "aligned"
+
+[MD013]
+line-length = 80
+code-blocks = false
+tables = false

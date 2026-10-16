@@ -1,0 +1,47 @@
+[project]
+name = "hass-clickhouse-recorder"
+version = "2026.10.16"
+description = "Home Assistant integration that records states and events into ClickHouse"
+requires-python = ">=3.14.2"
+dependencies = []
+
+[dependency-groups]
+backfill = [
+    "psycopg[binary]>=3.2",
+    "ulid-transform>=1.0",
+]
+dev = [
+  "pytest>=8.4.0",
+  "pytest-asyncio>=1.1.0",
+  "pytest-cov>=6.2.0",
+  "ruff>=0.12.0",
+]
+homeassistant = [
+  "homeassistant==2026.10.1",
+  "pytest-homeassistant-custom-component==0.13.372",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers --strict-config"
+asyncio_mode = "auto"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E", "F", "I", "RUF", "S", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ASYNC110", "ASYNC240", "S101", "S105", "S106"]
+"scripts/**" = ["S603", "S608"]
+
+[tool.coverage.run]
+branch = true
+source = ["custom_components/clickhouse_recorder"]

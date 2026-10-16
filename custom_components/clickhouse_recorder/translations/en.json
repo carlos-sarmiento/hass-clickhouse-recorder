@@ -1,0 +1,80 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to ClickHouse",
+        "description": "Every state change and event will also be written to this ClickHouse database. The recorder tables are created automatically.",
+        "data": {
+          "url": "HTTP interface URL",
+          "username": "Username",
+          "password": "Password",
+          "database": "Database",
+          "verify_ssl": "Verify TLS certificate"
+        },
+        "data_description": {
+          "url": "Base URL of the ClickHouse HTTP interface, for example https://clickhouse.example.com",
+          "database": "Existing database the user may create tables in"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the ClickHouse connection",
+        "data": {
+          "url": "HTTP interface URL",
+          "username": "Username",
+          "password": "Password",
+          "database": "Database",
+          "verify_ssl": "Verify TLS certificate"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach ClickHouse at that URL.",
+      "invalid_auth": "ClickHouse rejected the username or password.",
+      "schema_failed": "Connected, but the recorder tables could not be created. Check that the user can create tables in the database."
+    },
+    "abort": {
+      "already_configured": "This ClickHouse database is already configured.",
+      "reconfigure_successful": "The connection was updated.",
+      "unique_id_mismatch": "Reconfiguration cannot switch to a different server or database."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "What to record",
+        "data": {
+          "exclude_domains": "Excluded domains",
+          "exclude_entity_globs": "Excluded entity patterns",
+          "exclude_event_types": "Excluded event types",
+          "max_spool_mb": "Maximum backlog on disk"
+        },
+        "data_description": {
+          "exclude_entity_globs": "Glob patterns such as sensor.*_rssi",
+          "max_spool_mb": "While ClickHouse is unreachable, rows queue on disk up to this size. Beyond it the oldest rows are discarded."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connected": { "name": "Connected" }
+    },
+    "sensor": {
+      "backlog_rows": { "name": "Backlog rows" },
+      "backlog_size": { "name": "Backlog size" },
+      "rows_written": { "name": "Rows written" },
+      "rows_dropped": { "name": "Rows dropped" },
+      "last_write": { "name": "Last write" }
+    }
+  },
+  "issues": {
+    "rows_dropped": {
+      "title": "ClickHouse Recorder discarded rows",
+      "description": "{rows} rows were discarded because the on-disk backlog exceeded its size limit or could not be written. Those rows are missing from ClickHouse. Check why ClickHouse was unreachable, or raise the backlog limit in the integration options."
+    },
+    "segment_quarantined": {
+      "title": "ClickHouse rejected recorded rows",
+      "description": "ClickHouse repeatedly rejected a batch of rows while otherwise working, so it was moved to {path}. Inspect the server log, fix the cause, and re-insert the batch manually if needed."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+.coverage
+.pytest_cache/
+.ruff_cache/
+.rumdl_cache/
+.venv/
+__pycache__/
+coverage.xml
+clickhouse_recorder.zip

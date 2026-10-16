@@ -1,0 +1,7 @@
+{
+  "name": "ClickHouse Recorder",
+  "zip_release": true,
+  "hide_default_branch": true,
+  "homeassistant": "2026.10.0",
+  "filename": "clickhouse_recorder.zip"
+}
