@@ -13,9 +13,11 @@ import os
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlparse
 
 import orjson
 import pytest
+import pytest_socket
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -35,8 +37,18 @@ DATA = {
 }
 
 
+@pytest.fixture(autouse=True)
+def allow_clickhouse_host(socket_enabled: None) -> None:
+    """Let the tests reach the server; the harness only allows 127.0.0.1.
+
+    This must run after socket_enabled restores the real socket class, so the
+    allow-list applies to it rather than to the guarded replacement.
+    """
+    pytest_socket.socket_allow_hosts(["127.0.0.1", urlparse(URL).hostname or "127.0.0.1"])
+
+
 @pytest.fixture
-async def client(hass: HomeAssistant, socket_enabled: None) -> AsyncGenerator[ClickHouseClient]:
+async def client(hass: HomeAssistant) -> AsyncGenerator[ClickHouseClient]:
     client = ClickHouseClient(
         async_get_clientsession(hass, False),
         DATA["url"],
