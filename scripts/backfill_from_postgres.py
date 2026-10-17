@@ -33,10 +33,9 @@ import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from threading import Lock
 from typing import Any
 
 import orjson
@@ -248,10 +247,11 @@ def main() -> None:
         f"Copying {len(days)} days before {_timestamp(until)} UTC with {arguments.workers} workers"
     )
 
-    lock = Lock()
     started = time.monotonic()
     totals = [0, 0]
-    with ThreadPoolExecutor(arguments.workers) as pool:
+    # Separate processes: row conversion is CPU-bound Python, so threads would
+    # serialize on the interpreter lock.
+    with ProcessPoolExecutor(arguments.workers) as pool:
         futures = {
             pool.submit(copy_day, dsn, clickhouse, day, until, arguments.renice_command): day
             for day in days
@@ -259,17 +259,16 @@ def main() -> None:
         for finished, future in enumerate(as_completed(futures), 1):
             day = futures[future]
             states, events = future.result()
-            with lock:
-                totals[0] += states
-                totals[1] += events
-                # The last (partial) day is never marked done so a later run
-                # with a later --until can extend it.
-                if (
-                    datetime.combine(day + timedelta(days=1), datetime.min.time(), UTC).timestamp()
-                    <= until
-                ):
-                    done.add(str(day))
-                    arguments.state_file.write_text(json.dumps(sorted(done)))
+            totals[0] += states
+            totals[1] += events
+            # The last (partial) day is never marked done so a later run with
+            # a later --until can extend it.
+            if (
+                datetime.combine(day + timedelta(days=1), datetime.min.time(), UTC).timestamp()
+                <= until
+            ):
+                done.add(str(day))
+                arguments.state_file.write_text(json.dumps(sorted(done)))
             elapsed = time.monotonic() - started
             print(
                 f"[{finished}/{len(days)}] {day}: {states:,} states, {events:,} events "
