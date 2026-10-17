@@ -166,7 +166,9 @@ uv run --group backfill python scripts/backfill_from_postgres.py --workers 2
 ```
 
 The copy reads the recorder database while Home Assistant keeps writing to it.
-Keep the worker count low on a busy server.
+Keep the worker count low on a busy server. With `--pause-file PATH`, the copy
+waits before each day while that file exists, so an external watcher can
+pause it whenever the database host is under load.
 
 ## Troubleshooting
 

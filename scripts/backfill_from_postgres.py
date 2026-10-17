@@ -153,8 +153,25 @@ class ClickHouse:
         )
 
 
-def copy_day(dsn: str, clickhouse: ClickHouse, day: date, until: float) -> tuple[int, int]:
+def wait_while_paused(pause_file: Path | None, day: date) -> None:
+    """Hold off while the pause file exists, e.g. while the database host is busy.
+
+    Waiting happens before a day's transaction opens, so a long pause never
+    keeps a snapshot open on the busy recorder database.
+    """
+    if pause_file is None or not pause_file.exists():
+        return
+    print(f"Paused before {day}: {pause_file} exists", flush=True)
+    while pause_file.exists():
+        time.sleep(10)
+    print(f"Resuming with {day}", flush=True)
+
+
+def copy_day(
+    dsn: str, clickhouse: ClickHouse, day: date, until: float, pause_file: Path | None
+) -> tuple[int, int]:
     """Copy one UTC day of states and events; return the row counts."""
+    wait_while_paused(pause_file, day)
     start = datetime.combine(day, datetime.min.time(), UTC).timestamp()
     end = min(start + 86_400, until)
     counts = []
@@ -196,6 +213,11 @@ def main() -> None:
     )
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--state-file", type=Path, default=Path("backfill-state.json"))
+    parser.add_argument(
+        "--pause-file",
+        type=Path,
+        help="while this file exists, wait before starting the next day",
+    )
     arguments = parser.parse_args()
 
     dsn = os.environ["HA_POSTGRES_DSN"]
@@ -234,7 +256,10 @@ def main() -> None:
     started = time.monotonic()
     totals = [0, 0]
     with ThreadPoolExecutor(arguments.workers) as pool:
-        futures = {pool.submit(copy_day, dsn, clickhouse, day, until): day for day in days}
+        futures = {
+            pool.submit(copy_day, dsn, clickhouse, day, until, arguments.pause_file): day
+            for day in days
+        }
         for finished, future in enumerate(as_completed(futures), 1):
             day = futures[future]
             states, events = future.result()
