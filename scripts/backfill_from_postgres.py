@@ -25,6 +25,8 @@ import base64
 import gzip
 import json
 import os
+import shlex
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -147,35 +149,29 @@ class ClickHouse:
             {
                 "query": f"INSERT INTO {table} FORMAT JSONEachRow",
                 "insert_deduplication_token": token,
+                # Parse and write the backfill at the lowest CPU priority so
+                # live Home Assistant inserts and the host stay responsive.
+                "os_thread_priority": "19",
             },
             payload,
             {"Content-Encoding": "gzip"},
         )
 
 
-def wait_while_paused(pause_file: Path | None, day: date) -> None:
-    """Hold off while the pause file exists, e.g. while the database host is busy.
-
-    Waiting happens before a day's transaction opens, so a long pause never
-    keeps a snapshot open on the busy recorder database.
-    """
-    if pause_file is None or not pause_file.exists():
-        return
-    print(f"Paused before {day}: {pause_file} exists", flush=True)
-    while pause_file.exists():
-        time.sleep(10)
-    print(f"Resuming with {day}", flush=True)
-
-
 def copy_day(
-    dsn: str, clickhouse: ClickHouse, day: date, until: float, pause_file: Path | None
+    dsn: str, clickhouse: ClickHouse, day: date, until: float, renice_command: str | None
 ) -> tuple[int, int]:
     """Copy one UTC day of states and events; return the row counts."""
-    wait_while_paused(pause_file, day)
     start = datetime.combine(day, datetime.min.time(), UTC).timestamp()
     end = min(start + 86_400, until)
     counts = []
     with psycopg.connect(dsn, autocommit=False) as connection:
+        if renice_command:
+            # Lower the CPU priority of the PostgreSQL backend serving this
+            # connection, which runs on the database host, not here.
+            backend_pid = connection.execute("SELECT pg_backend_pid()").fetchone()[0]
+            command = [part.format(pid=backend_pid) for part in shlex.split(renice_command)]
+            subprocess.run(command, check=True, capture_output=True)
         # Look attributes and event data up by index; a hash join would scan
         # the entire (very large) attributes table for every day.
         connection.execute("SET enable_hashjoin = off")
@@ -214,9 +210,9 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--state-file", type=Path, default=Path("backfill-state.json"))
     parser.add_argument(
-        "--pause-file",
-        type=Path,
-        help="while this file exists, wait before starting the next day",
+        "--renice-command",
+        help="command that lowers the priority of PostgreSQL backend {pid}, "
+        "e.g. 'ssh db docker exec postgres renice -n 19 -p {pid}'",
     )
     arguments = parser.parse_args()
 
@@ -257,7 +253,7 @@ def main() -> None:
     totals = [0, 0]
     with ThreadPoolExecutor(arguments.workers) as pool:
         futures = {
-            pool.submit(copy_day, dsn, clickhouse, day, until, arguments.pause_file): day
+            pool.submit(copy_day, dsn, clickhouse, day, until, arguments.renice_command): day
             for day in days
         }
         for finished, future in enumerate(as_completed(futures), 1):

@@ -166,9 +166,12 @@ uv run --group backfill python scripts/backfill_from_postgres.py --workers 2
 ```
 
 The copy reads the recorder database while Home Assistant keeps writing to it.
-Keep the worker count low on a busy server. With `--pause-file PATH`, the copy
-waits before each day while that file exists, so an external watcher can
-pause it whenever the database host is under load.
+Keep the worker count low on a busy server. Inserts run at the lowest ClickHouse
+thread priority. With `--renice-command`, each day's PostgreSQL backend is also
+lowered in priority; `{pid}` is replaced by the backend's process ID inside the
+database container, for example
+`--renice-command 'ssh db docker exec postgres renice -n 19 -p {pid}'`.
+Niceness only affects CPU; disk reads still compete with Home Assistant.
 
 ## Troubleshooting
 
