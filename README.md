@@ -155,14 +155,16 @@ when a query must be exact before merges finish.
 
 `scripts/backfill_from_postgres.py` copies history from the official
 recorder's PostgreSQL database into the same tables, one UTC day at a time.
-It stops where the integration's live rows begin, records finished days in a
-state file so it can resume, and can be re-run safely.
+Pass `--until` as the moment the integration started recording, so copied and
+live rows never overlap. Finished days are recorded in a state file so the copy
+can resume, and re-running it is safe.
 
 ```shell
 export HA_POSTGRES_DSN=postgresql://...
 export CLICKHOUSE_URL=https://clickhouse.example.com
 export CLICKHOUSE_PASSWORD=...
-uv run --group backfill python scripts/backfill_from_postgres.py --workers 2
+uv run --group backfill python scripts/backfill_from_postgres.py \
+  --until 2026-10-17T04:53:18Z --workers 3
 ```
 
 The copy reads the recorder database while Home Assistant keeps writing to it.

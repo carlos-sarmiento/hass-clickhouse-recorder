@@ -14,8 +14,8 @@ Credentials come from the environment, never the command line:
     CLICKHOUSE_PASSWORD
     CLICKHOUSE_DATABASE   defaults to home_assistant
 
-By default the copy stops where the integration's own live rows begin, so
-the two never overlap.
+Pass --until as the moment the integration started recording, e.g. the
+earliest live row in ClickHouse before any backfill, so the two never overlap.
 """
 
 from __future__ import annotations
@@ -204,7 +204,8 @@ def main() -> None:
     parser.add_argument(
         "--until",
         type=datetime.fromisoformat,
-        help="stop before this UTC time (default: first live row in ClickHouse)",
+        required=True,
+        help="stop before this time: when the integration started recording",
     )
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--state-file", type=Path, default=Path("backfill-state.json"))
@@ -218,15 +219,7 @@ def main() -> None:
     dsn = os.environ["HA_POSTGRES_DSN"]
     clickhouse = ClickHouse()
 
-    if arguments.until:
-        until = arguments.until.replace(tzinfo=arguments.until.tzinfo or UTC).timestamp()
-    else:
-        first_live = clickhouse.scalar(
-            "SELECT toUnixTimestamp64Micro(min(last_updated)) FROM states WHERE last_updated > 0"
-        )
-        if first_live in ("", "0"):
-            sys.exit("ClickHouse has no live rows yet; pass --until explicitly")
-        until = int(first_live) / 1_000_000
+    until = arguments.until.replace(tzinfo=arguments.until.tzinfo or UTC).timestamp()
     if arguments.since:
         since = arguments.since
     else:
