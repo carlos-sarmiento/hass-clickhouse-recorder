@@ -28,7 +28,6 @@ class ClickHouseRecorderEntity(Entity):
             name="ClickHouse Recorder",
             manufacturer="ClickHouse",
             entry_type=DeviceEntryType.SERVICE,
-            sw_version=recorder.stats.server_version,
         )
 
     async def async_added_to_hass(self) -> None:

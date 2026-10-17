@@ -1177,7 +1177,7 @@ wheels = [
 
 [[package]]
 name = "hass-clickhouse-recorder"
-version = "2026.10.16"
+version = "2026.10.17"
 source = { virtual = "." }
 
 [package.dev-dependencies]

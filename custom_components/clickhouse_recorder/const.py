@@ -21,14 +21,10 @@ STATES_TABLE: Final = "states"
 EVENTS_TABLE: Final = "events"
 TABLES: Final = (STATES_TABLE, EVENTS_TABLE)
 
-# Buffered rows are written to the on-disk spool on this cadence, or sooner
-# when a buffer reaches MAX_BUFFER_ROWS.
-FLUSH_INTERVAL: Final = timedelta(seconds=5)
+# Buffered rows are written to the on-disk spool and sent on this cadence, or
+# sooner when a buffer reaches MAX_BUFFER_ROWS.
+FLUSH_INTERVAL: Final = timedelta(seconds=2)
 MAX_BUFFER_ROWS: Final = 10_000
-
-# Diagnostic entities refresh on this cadence so they do not flood the
-# recorders they report on.
-STATS_INTERVAL: Final = timedelta(seconds=60)
 
 RETRY_INITIAL_SECONDS: Final = 5.0
 RETRY_MAX_SECONDS: Final = 300.0

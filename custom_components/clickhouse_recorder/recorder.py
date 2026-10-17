@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -20,7 +20,6 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
-from homeassistant.util import dt as dt_util
 
 from .clickhouse import ClickHouseClient, ClickHouseConnectionError, ClickHouseError
 from .const import (
@@ -35,26 +34,26 @@ from .const import (
     RETRY_MAX_SECONDS,
     SIGNAL_STATS_UPDATED,
     STATES_TABLE,
-    STATS_INTERVAL,
     TABLES,
 )
 from .rows import event_row, state_row
-from .spool import Segment, Spool, SpoolStats
+from .spool import Segment, Spool
 
 _LOGGER = logging.getLogger(__name__)
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class RecorderStats:
-    """Counters exposed through the diagnostic entities."""
+    """Values exposed through the diagnostic entities.
+
+    The backlog counts rows waiting on disk because ClickHouse could not take
+    them. A batch that is sent as soon as it is spooled is never counted, so
+    the backlog stays at zero, and its entities stay quiet, while healthy.
+    """
 
     connected: bool | None = None
-    server_version: str | None = None
-    rows_written: int = 0
-    rows_dropped: int = 0
     backlog_rows: int = 0
     backlog_bytes: int = 0
-    last_write: datetime | None = None
 
 
 class ClickHouseRecorder:
@@ -84,14 +83,15 @@ class ClickHouseRecorder:
         self._wake = asyncio.Event()
         self._schema_ready = False
         self._attempts: dict[str, int] = {}
+        self._rows_dropped = 0
         self._unsubscribers: list[CALLBACK_TYPE] = []
         self._sender: asyncio.Task[None] | None = None
-        self._stats_dirty = True
 
     async def async_start(self) -> None:
         """Recover the spool and begin recording."""
         await self.hass.async_add_executor_job(self._spool.prepare)
-        self._apply_spool_stats(await self.hass.async_add_executor_job(self._spool.stats))
+        # Segments left by a previous run are a genuine backlog.
+        await self._async_refresh_backlog()
         self._unsubscribers = [
             self.hass.bus.async_listen(MATCH_ALL, self._async_on_event),
             self.hass.bus.async_listen_once(
@@ -99,9 +99,6 @@ class ClickHouseRecorder:
             ),
             async_track_time_interval(
                 self.hass, self._async_on_flush_timer, FLUSH_INTERVAL, name=f"{DOMAIN} flush"
-            ),
-            async_track_time_interval(
-                self.hass, self._async_on_stats_timer, STATS_INTERVAL, name=f"{DOMAIN} stats"
             ),
         ]
         self._sender = self.entry.async_create_background_task(
@@ -141,12 +138,6 @@ class ClickHouseRecorder:
     async def _async_on_flush_timer(self, _now: datetime) -> None:
         await self.async_flush()
 
-    @callback
-    def _async_on_stats_timer(self, _now: datetime) -> None:
-        if self._stats_dirty:
-            self._stats_dirty = False
-            async_dispatcher_send(self.hass, f"{SIGNAL_STATS_UPDATED}_{self.entry.entry_id}")
-
     async def async_flush(self) -> None:
         """Move buffered rows into the durable spool."""
         async with self._flush_lock:
@@ -169,12 +160,12 @@ class ClickHouseRecorder:
                     dropped,
                 )
                 self._record_dropped(dropped)
-            self._apply_spool_stats(await self.hass.async_add_executor_job(self._spool.stats))
+            if self.stats.connected is False:
+                await self._async_refresh_backlog()
         self._wake.set()
 
     def _record_dropped(self, rows: int) -> None:
-        self.stats.rows_dropped += rows
-        self._stats_dirty = True
+        self._rows_dropped += rows
         ir.async_create_issue(
             self.hass,
             DOMAIN,
@@ -182,22 +173,20 @@ class ClickHouseRecorder:
             is_fixable=False,
             severity=ir.IssueSeverity.ERROR,
             translation_key=ISSUE_ROWS_DROPPED,
-            translation_placeholders={"rows": str(self.stats.rows_dropped)},
+            translation_placeholders={"rows": str(self._rows_dropped)},
         )
 
-    def _apply_spool_stats(self, spool_stats: SpoolStats) -> None:
-        self.stats.backlog_rows = spool_stats.rows
-        self.stats.backlog_bytes = spool_stats.bytes
-        self._stats_dirty = True
-
     @callback
-    def _set_connected(self, connected: bool) -> None:
-        if self.stats.connected is not connected:
-            self.stats.connected = connected
-            # Connectivity changes are published immediately; counters wait
-            # for the stats timer.
-            self._stats_dirty = False
+    def _publish(self, **changes: Any) -> None:
+        """Update the statistics and notify the entities only if they changed."""
+        stats = replace(self.stats, **changes)
+        if stats != self.stats:
+            self.stats = stats
             async_dispatcher_send(self.hass, f"{SIGNAL_STATS_UPDATED}_{self.entry.entry_id}")
+
+    async def _async_refresh_backlog(self) -> None:
+        spool_stats = await self.hass.async_add_executor_job(self._spool.stats)
+        self._publish(backlog_rows=spool_stats.rows, backlog_bytes=spool_stats.bytes)
 
     async def _async_send_loop(self) -> None:
         delay = RETRY_INITIAL_SECONDS
@@ -215,14 +204,20 @@ class ClickHouseRecorder:
                 _LOGGER.warning("ClickHouse rejected a write, retrying in %.0fs: %s", delay, err)
             else:
                 delay = RETRY_INITIAL_SECONDS
+                self._publish(connected=True)
+                # Only re-count while draining a real backlog; a healthy send
+                # leaves the backlog at zero without touching the disk again.
+                if self.stats.backlog_rows:
+                    await self._async_refresh_backlog()
                 continue
-            self._set_connected(False)
+            self._publish(connected=False)
+            await self._async_refresh_backlog()
             await asyncio.sleep(delay)
             delay = min(delay * 2, RETRY_MAX_SECONDS)
 
     async def _async_send(self, segments: list[Segment]) -> None:
         if not self._schema_ready:
-            self.stats.server_version = await self._client.ping()
+            await self._client.ping()
             await self._client.ensure_schema()
             self._schema_ready = True
         for segment in segments:
@@ -235,12 +230,6 @@ class ClickHouseRecorder:
                 continue
             await self.hass.async_add_executor_job(self._spool.delete, segment)
             self._attempts.pop(segment.name, None)
-            self.stats.rows_written += segment.rows
-            self.stats.backlog_rows = max(0, self.stats.backlog_rows - segment.rows)
-            self.stats.backlog_bytes = max(0, self.stats.backlog_bytes - segment.size)
-            self.stats.last_write = dt_util.utcnow()
-            self._stats_dirty = True
-            self._set_connected(True)
 
     async def _async_rejected_segment(self, segment: Segment, err: ClickHouseError) -> bool:
         """Quarantine a segment the healthy server keeps rejecting.
@@ -257,8 +246,6 @@ class ClickHouseRecorder:
             return False
         target = await self.hass.async_add_executor_job(self._spool.quarantine, segment)
         self._attempts.pop(segment.name, None)
-        self.stats.backlog_rows = max(0, self.stats.backlog_rows - segment.rows)
-        self.stats.backlog_bytes = max(0, self.stats.backlog_bytes - segment.size)
         _LOGGER.error("Quarantined %s after repeated rejection: %s", target, err)
         ir.async_create_issue(
             self.hass,

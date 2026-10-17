@@ -79,6 +79,30 @@ async def test_states_and_events_reach_clickhouse(
     assert hass.states.get("binary_sensor.clickhouse_recorder_connected").state == "on"
 
 
+async def test_healthy_backlog_stays_quiet(
+    hass: HomeAssistant, config_entry: MockConfigEntry, spool_dir: Path, clickhouse: AsyncMock
+) -> None:
+    await _setup(hass, config_entry)
+    backlog_changes: list[str] = []
+    hass.bus.async_listen(
+        "state_changed",
+        lambda event: (
+            backlog_changes.append(event.data["entity_id"])
+            if "backlog" in event.data["entity_id"]
+            else None
+        ),
+    )
+    for value in range(5):
+        hass.states.async_set("sensor.busy", str(value))
+        await hass.async_block_till_done()
+        await config_entry.runtime_data.async_flush()
+        await _until(lambda: not list(spool_dir.glob("*.jsonl.gz")))
+    await hass.async_block_till_done()
+
+    assert backlog_changes == []
+    assert hass.states.get("sensor.clickhouse_recorder_backlog_rows").state == "0"
+
+
 async def test_backlog_survives_outage_and_restart(
     hass: HomeAssistant, config_entry: MockConfigEntry, spool_dir: Path, clickhouse: AsyncMock
 ) -> None:
@@ -101,6 +125,7 @@ async def test_backlog_survives_outage_and_restart(
     tokens = [call.args[2] for call in clickhouse.insert.await_args_list]
     assert tokens[: len(pending)] == [name.removesuffix(".jsonl.gz") for name in pending]
     assert "sensor.during_outage" in {row["entity_id"] for row in _inserted(clickhouse, "states")}
+    await _until(lambda: config_entry.runtime_data.stats.backlog_rows == 0)
     assert config_entry.runtime_data.stats.connected is True
 
 
@@ -145,7 +170,8 @@ async def test_backlog_limit_drops_oldest_rows(
         await hass.async_block_till_done()
         await recorder.async_flush()
 
-    assert recorder.stats.rows_dropped > 0
+    assert recorder._rows_dropped > 0
+    assert recorder.stats.backlog_rows > 0
     assert len(list(spool_dir.glob("*.jsonl.gz"))) == 1
     issue = ir.async_get(hass).async_get_issue(DOMAIN, f"rows_dropped_{config_entry.entry_id}")
     assert issue is not None

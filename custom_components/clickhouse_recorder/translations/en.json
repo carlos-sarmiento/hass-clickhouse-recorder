@@ -57,14 +57,17 @@
   },
   "entity": {
     "binary_sensor": {
-      "connected": { "name": "Connected" }
+      "connected": {
+        "name": "Connected"
+      }
     },
     "sensor": {
-      "backlog_rows": { "name": "Backlog rows" },
-      "backlog_size": { "name": "Backlog size" },
-      "rows_written": { "name": "Rows written" },
-      "rows_dropped": { "name": "Rows dropped" },
-      "last_write": { "name": "Last write" }
+      "backlog_rows": {
+        "name": "Backlog rows"
+      },
+      "backlog_size": {
+        "name": "Backlog size"
+      }
     }
   },
   "issues": {

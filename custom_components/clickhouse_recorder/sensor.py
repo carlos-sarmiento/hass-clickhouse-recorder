@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -25,7 +24,7 @@ from .recorder import RecorderStats
 class RecorderSensorDescription(SensorEntityDescription):
     """Describe a recorder statistic."""
 
-    value: Callable[[RecorderStats], int | datetime | None]
+    value: Callable[[RecorderStats], int]
 
 
 SENSORS = (
@@ -44,26 +43,6 @@ SENSORS = (
         suggested_unit_of_measurement=UnitOfInformation.MEBIBYTES,
         state_class=SensorStateClass.MEASUREMENT,
         value=lambda stats: stats.backlog_bytes,
-    ),
-    RecorderSensorDescription(
-        key="rows_written",
-        translation_key="rows_written",
-        native_unit_of_measurement="rows",
-        state_class=SensorStateClass.TOTAL_INCREASING,
-        value=lambda stats: stats.rows_written,
-    ),
-    RecorderSensorDescription(
-        key="rows_dropped",
-        translation_key="rows_dropped",
-        native_unit_of_measurement="rows",
-        state_class=SensorStateClass.TOTAL_INCREASING,
-        value=lambda stats: stats.rows_dropped,
-    ),
-    RecorderSensorDescription(
-        key="last_write",
-        translation_key="last_write",
-        device_class=SensorDeviceClass.TIMESTAMP,
-        value=lambda stats: stats.last_write,
     ),
 )
 
@@ -85,6 +64,6 @@ class ClickHouseRecorderSensor(ClickHouseRecorderEntity, SensorEntity):
     entity_description: RecorderSensorDescription
 
     @property
-    def native_value(self) -> int | datetime | None:
+    def native_value(self) -> int:
         """Return the statistic."""
         return self.entity_description.value(self.recorder.stats)

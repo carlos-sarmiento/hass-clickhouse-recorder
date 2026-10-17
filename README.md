@@ -11,11 +11,12 @@ ClickHouse keeps the complete long-term history for analysis.
 1. The integration listens to every event on the Home Assistant event bus,
    the same way the official recorder does. `state_changed` events become rows
    in `states`; every other event becomes a row in `events`.
-2. Rows are buffered in memory and written to an on-disk spool every five
+2. Rows are buffered in memory and written to an on-disk spool every two
    seconds (or every 10,000 rows) under
    `<config>/.storage/clickhouse_recorder/<entry_id>/`.
-3. A background sender ships spooled batches to ClickHouse in order and deletes
-   each one only after ClickHouse accepts it.
+3. A background sender ships each spooled batch to ClickHouse immediately, in
+   order, and deletes it only after ClickHouse accepts it. New rows are
+   therefore queryable within about two seconds.
 
 When ClickHouse is unreachable, the spool grows on disk and drains
 automatically once the server returns, including across Home Assistant
@@ -80,23 +81,23 @@ The filters are independent of the official recorder's `exclude` settings.
 ClickHouse can keep noisy entities that the official recorder excludes, or the
 other way around.
 
-When the spool exceeds its limit, the oldest batches are discarded, the
-`Rows dropped` sensor increases, and a repair issue is raised.
+When the spool exceeds its limit, the oldest batches are discarded and a
+repair issue reports how many rows were lost.
 
 ## Entities
 
-The integration adds one service device with diagnostic entities. Counters
-refresh at most once a minute so they do not add noticeable load to either
-recorder.
+The integration adds one service device with three diagnostic entities. They
+update as soon as their value changes and stay unchanged while ClickHouse is
+healthy, so they add nothing to either recorder in normal operation.
 
-| Entity       | Meaning                                         |
-| ------------ | ----------------------------------------------- |
-| Connected    | Whether the last write to ClickHouse succeeded  |
-| Backlog rows | Rows spooled on disk and not yet in ClickHouse  |
-| Backlog size | Size of the on-disk spool                       |
-| Rows written | Rows accepted by ClickHouse since startup       |
-| Rows dropped | Rows discarded because the spool overflowed     |
-| Last write   | Time of the last successful insert              |
+| Entity       | Meaning                                                    |
+| ------------ | ---------------------------------------------------------- |
+| Connected    | Whether the last write to ClickHouse succeeded             |
+| Backlog rows | Rows waiting on disk because ClickHouse is not taking them |
+| Backlog size | Size of that waiting backlog                               |
+
+Rows discarded because the backlog overflowed are reported in the Home
+Assistant log and as a repair issue.
 
 ## Schema
 

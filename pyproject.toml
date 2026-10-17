@@ -1,6 +1,6 @@
 [project]
 name = "hass-clickhouse-recorder"
-version = "2026.10.16"
+version = "2026.10.17"
 description = "Home Assistant integration that records states and events into ClickHouse"
 requires-python = ">=3.14.2"
 dependencies = []

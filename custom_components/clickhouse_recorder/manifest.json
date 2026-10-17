@@ -9,5 +9,5 @@
   "issue_tracker": "https://github.com/carlos-sarmiento/hass-clickhouse-recorder/issues",
   "requirements": [],
   "single_config_entry": false,
-  "version": "2026.10.16"
+  "version": "2026.10.17"
 }

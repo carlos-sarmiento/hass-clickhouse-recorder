@@ -83,7 +83,7 @@ async def test_recording_round_trip(
         await hass.async_block_till_done()
         await entry.runtime_data.async_flush()
         async with asyncio.timeout(10):
-            while entry.runtime_data.stats.backlog_rows:
+            while list((tmp_path / "spool").glob("*.jsonl.gz")):
                 await asyncio.sleep(0.05)
 
     assert (
