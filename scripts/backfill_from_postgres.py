@@ -41,7 +41,9 @@ import orjson
 import psycopg
 from ulid_transform import bytes_to_ulid_or_none
 
-BATCH_ROWS = 200_000
+# Rows per insert. Rows from 2024 carry multi-kilobyte attributes, so larger
+# batches pushed each worker process past a gigabyte.
+BATCH_ROWS = 50_000
 ORIGINS = {0: "LOCAL", 1: "REMOTE"}
 
 STATES_SQL = """
