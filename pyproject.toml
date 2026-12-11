@@ -1,12 +1,13 @@
 [project]
 name = "hass-clickhouse-recorder"
-version = "2026.10.17"
+version = "2026.12.10"
 description = "Home Assistant integration that records states and events into ClickHouse"
 requires-python = ">=3.14.2"
 dependencies = []
 
 [dependency-groups]
 backfill = [
+    "meteorjson>=3.13.0",
     "psycopg[binary]>=3.2",
     "ulid-transform>=1.0",
 ]
@@ -19,9 +20,15 @@ dev = [
 homeassistant = [
   "homeassistant==2026.10.1",
   "pytest-homeassistant-custom-component==0.13.372",
+  # orjson has unpatched heap overflows (CVE-2026-120506, CVE-2026-120505); the
+  # meteorjson-orjson shim serves every "import orjson" (Home Assistant's included)
+  # from meteorjson, and [tool.uv] keeps upstream orjson out of the environment.
+  "meteorjson==3.13.0",
+  "meteorjson-orjson==0.1.0",
 ]
 
 [tool.uv]
+exclude-dependencies = ["orjson"]
 package = false
 
 [tool.pytest.ini_options]

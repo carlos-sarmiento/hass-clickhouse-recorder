@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-import orjson
+import meteorjson
 import pytest
 from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
 from homeassistant.core import HomeAssistant
@@ -46,7 +46,9 @@ def _inserted(clickhouse: AsyncMock, table: str) -> list[dict]:
     rows: list[dict] = []
     for call in clickhouse.insert.await_args_list:
         if call.args[0] == table:
-            rows.extend(orjson.loads(line) for line in gzip.decompress(call.args[1]).splitlines())
+            rows.extend(
+                meteorjson.loads(line) for line in gzip.decompress(call.args[1]).splitlines()
+            )
     return rows
 
 
@@ -73,7 +75,7 @@ async def test_states_and_events_reach_clickhouse(
     events = [
         row for row in _inserted(clickhouse, "events") if row["event_type"] == "doorbell_pressed"
     ]
-    assert orjson.loads(events[0]["data"]) == {"button": "front"}
+    assert meteorjson.loads(events[0]["data"]) == {"button": "front"}
     clickhouse.ensure_schema.assert_awaited_once()
     assert config_entry.runtime_data.stats.connected is True
     assert hass.states.get("binary_sensor.clickhouse_recorder_connected").state == "on"

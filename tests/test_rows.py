@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
 from homeassistant.core import Context, Event, EventOrigin, State
+from homeassistant.helpers import json as ha_json
 
+from custom_components.clickhouse_recorder import rows
 from custom_components.clickhouse_recorder.rows import event_row, format_timestamp, state_row
 
 FIRED = datetime(2026, 10, 16, 12, 0, 1, 250000, tzinfo=UTC)
@@ -76,3 +79,22 @@ def test_event_row_survives_unserializable_data() -> None:
     assert row["time_fired"] == "2026-10-16 12:00:01.250000"
     assert '"count": 2' in row["data"]
     assert "object object" in row["data"]
+
+
+def test_to_json_matches_home_assistant_without_its_serializer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    value = {
+        "when": FIRED,
+        "tags": {"only"},
+        1: "non-string key",
+        "nested": [[1, 2], [3.5]],
+    }
+    expected = ha_json.json_bytes(value).decode("utf-8")
+
+    # Before 2026.12.2, Home Assistant's json_bytes is upstream orjson.
+    def fail(_value: object) -> bytes:
+        raise AssertionError("rows must not call Home Assistant's json_bytes")
+
+    monkeypatch.setattr(ha_json, "json_bytes", fail)
+    assert rows.to_json(value) == expected

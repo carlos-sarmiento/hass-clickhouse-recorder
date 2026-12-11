@@ -5,7 +5,7 @@ from __future__ import annotations
 import gzip
 from pathlib import Path
 
-import orjson
+import meteorjson
 
 from custom_components.clickhouse_recorder.spool import Spool
 
@@ -22,7 +22,7 @@ def test_write_round_trips_rows(tmp_path: Path) -> None:
     assert segment.table == "states"
     assert segment.rows == 3
     lines = gzip.decompress(Spool.read(segment)).splitlines()
-    assert [orjson.loads(line) for line in lines] == _rows(3)
+    assert [meteorjson.loads(line) for line in lines] == _rows(3)
     assert spool.write("states", []) is None
 
 

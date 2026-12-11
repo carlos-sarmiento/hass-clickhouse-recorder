@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import orjson
+import meteorjson
 
 _SUFFIX = ".jsonl.gz"
 _TMP_SUFFIX = ".tmp"
@@ -81,7 +81,7 @@ class Spool:
 
     def write(self, table: str, rows: Iterable[dict[str, Any]]) -> Segment | None:
         """Persist rows as a new segment and return it."""
-        lines = [orjson.dumps(row) for row in rows]
+        lines = [meteorjson.dumps(row) for row in rows]
         if not lines:
             return None
         payload = gzip.compress(b"\n".join(lines) + b"\n", compresslevel=6)

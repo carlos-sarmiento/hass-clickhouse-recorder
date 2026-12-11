@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlparse
 
-import orjson
+import meteorjson
 import pytest
 import pytest_socket
 from homeassistant.core import HomeAssistant
@@ -142,7 +142,7 @@ async def test_resent_segment_is_not_duplicated(client: ClickHouseClient) -> Non
         "context_user_id": "",
         "context_parent_id": "",
     }
-    payload = gzip.compress(orjson.dumps(row) + b"\n")
+    payload = gzip.compress(meteorjson.dumps(row) + b"\n")
     for _ in range(3):
         await client.insert("states", payload, "00000000000000000001.states.1")
     assert (

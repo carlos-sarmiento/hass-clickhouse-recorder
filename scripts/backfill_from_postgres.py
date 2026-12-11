@@ -37,7 +37,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import orjson
+import meteorjson
 import psycopg
 from ulid_transform import bytes_to_ulid_or_none
 
@@ -144,7 +144,7 @@ class ClickHouse:
         return self.post({}, sql.encode()).strip()
 
     def insert(self, table: str, rows: list[dict[str, Any]], token: str) -> None:
-        payload = gzip.compress(b"\n".join(orjson.dumps(row) for row in rows) + b"\n", 6)
+        payload = gzip.compress(b"\n".join(meteorjson.dumps(row) for row in rows) + b"\n", 6)
         self.post(
             {
                 "query": f"INSERT INTO {table} FORMAT JSONEachRow",

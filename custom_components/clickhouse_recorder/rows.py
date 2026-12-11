@@ -7,9 +7,10 @@ import logging
 from datetime import datetime
 from typing import Any
 
+import meteorjson
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import Context, Event
-from homeassistant.helpers.json import json_bytes
+from homeassistant.helpers.json import json_encoder_default
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,7 +23,12 @@ def format_timestamp(value: datetime) -> str:
 def to_json(value: Any) -> str:
     """Serialize a mapping, falling back to strings for unsupported values."""
     try:
-        return json_bytes(value).decode("utf-8")
+        # Home Assistant's json_bytes options, but with meteorjson: before 2026.12.2,
+        # json_bytes is bound to upstream orjson (CVE-2026-120506).
+        encoded = meteorjson.dumps(
+            value, default=json_encoder_default, option=meteorjson.OPT_NON_STR_KEYS
+        )
+        return encoded.decode("utf-8")
     except TypeError, ValueError:
         _LOGGER.debug("Falling back to lossy JSON for %r", value)
         return json.dumps(value, default=str)
