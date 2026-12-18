@@ -23,8 +23,9 @@ def format_timestamp(value: datetime) -> str:
 def to_json(value: Any) -> str:
     """Serialize a mapping, falling back to strings for unsupported values."""
     try:
-        # Home Assistant's json_bytes options, but with meteorjson: before 2026.12.2,
-        # json_bytes is bound to upstream orjson (CVE-2026-120506).
+        # Home Assistant's json_bytes options, called on meteorjson directly so
+        # rows never depend on which "orjson" module is installed (upstream
+        # orjson is affected by CVE-2026-120506). Home Assistant ships meteorjson.
         encoded = meteorjson.dumps(
             value, default=json_encoder_default, option=meteorjson.OPT_NON_STR_KEYS
         )

@@ -34,24 +34,47 @@ normally while the database is down.
 
 | Component      | Supported value               |
 | -------------- | ----------------------------- |
-| Home Assistant | 2026.10.0 or newer            |
+| Home Assistant | 2026.12.2 or newer            |
 | ClickHouse     | 24.8 or newer, HTTP interface |
 
-## Install
+## Quick start
 
-Install through
-[Private Installer](https://github.com/carlos-sarmiento/hass-private-installer):
+You need Home Assistant 2026.12.2 or newer and Docker for a local ClickHouse.
 
-```yaml
-action: private_installer.install
-data:
-  repository_url: https://github.com/carlos-sarmiento/hass-clickhouse-recorder
-  package_type: integration
-  channel: release
-```
+1. Start ClickHouse with a database and user for the integration:
 
-Restart Home Assistant, then add **ClickHouse Recorder** from **Settings →
-Devices & services → Add integration**.
+   ```shell
+   docker run -d --name clickhouse -p 8123:8123 \
+     -e CLICKHOUSE_DB=home_assistant \
+     -e CLICKHOUSE_USER=home_assistant \
+     -e CLICKHOUSE_PASSWORD=change-me \
+     clickhouse/clickhouse-server
+   ```
+
+2. Copy the integration into your Home Assistant configuration directory:
+
+   ```shell
+   git clone https://github.com/carlos-sarmiento/hass-clickhouse-recorder.git
+   cp -r hass-clickhouse-recorder/custom_components/clickhouse_recorder \
+     /path/to/homeassistant/config/custom_components/
+   ```
+
+   Alternatively, add `https://github.com/carlos-sarmiento/hass-clickhouse-recorder`
+   to HACS as a custom repository of type **Integration** and install it
+   from there once a release is published.
+
+3. Restart Home Assistant, then add **ClickHouse Recorder** from
+   **Settings → Devices & services → Add integration**. Enter
+   `http://<docker-host>:8123` as the URL, `home_assistant` as the username
+   and database, and the password from step 1.
+
+4. Check that rows arrive:
+
+   ```shell
+   docker exec clickhouse clickhouse-client \
+     --user home_assistant --password change-me -d home_assistant \
+     -q 'SELECT entity_id, state, last_updated FROM states ORDER BY last_updated DESC LIMIT 5'
+   ```
 
 ## ClickHouse requirements
 
@@ -128,7 +151,7 @@ Example queries:
 -- Hourly average of a sensor over the last year
 SELECT toStartOfHour(last_updated) AS hour, avg(state_numeric) AS value
 FROM states
-WHERE entity_id = 'sensor.pool_monitor_ph'
+WHERE entity_id = 'sensor.outdoor_temperature'
   AND last_updated > now() - INTERVAL 1 YEAR
 GROUP BY hour
 ORDER BY hour;
@@ -200,10 +223,23 @@ Tests in `tests/test_live_clickhouse.py` run against a real server when
 recreate the recorder tables in the target database.
 
 The project uses calendar versions. `pyproject.toml` and `manifest.json` use
-`YYYY.MM.DD[.N]`; release tags use `vYYYY.MM.DD[.N]`. Changing the version on
-`main` publishes a release with `clickhouse_recorder.zip`.
+`YYYY.MM.DD[.N]`; release tags use `vYYYY.MM.DD[.N]`.
+`scripts/build_release.py` builds `clickhouse_recorder.zip`, the release
+asset HACS installs.
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-This repository is unlicensed. No permission is granted to copy, modify, or
-redistribute it unless the copyright holder provides permission.
+Copyright (C) 2026 Carlos G. Sarmiento.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See [LICENSE](LICENSE).
+
+ClickHouse is a trademark of ClickHouse, Inc. This project is not affiliated
+with, endorsed by, or sponsored by ClickHouse, Inc. or the Home Assistant
+project.

@@ -92,7 +92,7 @@ def test_to_json_matches_home_assistant_without_its_serializer(
     }
     expected = ha_json.json_bytes(value).decode("utf-8")
 
-    # Before 2026.12.2, Home Assistant's json_bytes is upstream orjson.
+    # rows must serialize with meteorjson itself, not Home Assistant's json_bytes.
     def fail(_value: object) -> bytes:
         raise AssertionError("rows must not call Home Assistant's json_bytes")
 

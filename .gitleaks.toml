@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Reviewed placeholders that are not credentials"
+paths = [
+  # The docstring shows the shape of HA_POSTGRES_DSN with placeholder
+  # user, password, host and database values (no real credentials).
+  '''^scripts/backfill_from_postgres\.py$''',
+]

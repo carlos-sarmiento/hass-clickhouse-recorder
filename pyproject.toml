@@ -2,6 +2,10 @@
 name = "hass-clickhouse-recorder"
 version = "2026.12.10"
 description = "Home Assistant integration that records states and events into ClickHouse"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Carlos G. Sarmiento", email = "carlos@sarmiento.io" }]
 requires-python = ">=3.14.2"
 dependencies = []
 
@@ -17,9 +21,12 @@ dev = [
   "pytest-cov>=6.2.0",
   "ruff>=0.12.0",
 ]
+# The test environment uses the newest Home Assistant release that has a matching
+# pytest-homeassistant-custom-component on PyPI. The integration itself requires
+# 2026.12.2 or newer (hacs.json), which ships meteorjson.
 homeassistant = [
-  "homeassistant==2026.10.1",
-  "pytest-homeassistant-custom-component==0.13.372",
+  "homeassistant==2026.10.4",
+  "pytest-homeassistant-custom-component==0.13.375",
   # orjson has unpatched heap overflows (CVE-2026-120506, CVE-2026-120505); the
   # meteorjson-orjson shim serves every "import orjson" (Home Assistant's included)
   # from meteorjson, and [tool.uv] keeps upstream orjson out of the environment.
