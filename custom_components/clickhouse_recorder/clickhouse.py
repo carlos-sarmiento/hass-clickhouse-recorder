@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from ipaddress import ip_address
 from typing import Final
 
 import aiohttp
+from yarl import URL
 
-from .const import EVENTS_TABLE, REQUEST_TIMEOUT_SECONDS, STATES_TABLE
+from .const import EVENTS_TABLE, REQUEST_TIMEOUT_SECONDS, STATES_TABLE, TABLES
 
 # REQUIRED_PASSWORD and AUTHENTICATION_FAILED
 AUTH_ERROR_CODES: Final = frozenset({194, 516})
@@ -73,6 +75,23 @@ class ClickHouseConnectionError(Exception):
     """ClickHouse could not be reached."""
 
 
+def sends_credentials_in_clear(url: str) -> bool:
+    """Return whether requests to url carry the password unencrypted off this host."""
+    try:
+        parsed = URL(url)
+    except ValueError:
+        return False
+    if parsed.scheme != "http":
+        return False
+    host = parsed.host or ""
+    if host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        return not ip_address(host).is_loopback
+    except ValueError:
+        return True
+
+
 class ClickHouseClient:
     """Run queries and inserts through the ClickHouse HTTP interface."""
 
@@ -131,9 +150,13 @@ class ClickHouseClient:
 
     async def insert(self, table: str, gzipped_rows: bytes, dedup_token: str) -> None:
         """Insert a gzip-compressed JSONEachRow payload exactly once per token."""
+        # The table name comes from a spool file name; only the recorder's own
+        # tables may ever be interpolated into the statement.
+        if table not in TABLES:
+            raise ValueError(f"Refusing to insert into unknown table {table!r}")
         await self._post(
             {
-                "query": f"INSERT INTO {table} FORMAT JSONEachRow",
+                "query": f"INSERT INTO `{table}` FORMAT JSONEachRow",
                 "insert_deduplicate": "1",
                 "insert_deduplication_token": dedup_token,
             },

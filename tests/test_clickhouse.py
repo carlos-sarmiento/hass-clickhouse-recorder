@@ -11,6 +11,7 @@ from custom_components.clickhouse_recorder.clickhouse import (
     ClickHouseClient,
     ClickHouseConnectionError,
     ClickHouseError,
+    sends_credentials_in_clear,
 )
 
 URL = "https://clickhouse.example.com/"
@@ -28,13 +29,41 @@ async def test_insert_sends_compressed_rows_with_dedup_token(
     aioclient_mock.post(URL, text="")
     await _client(hass).insert("states", b"gzipped", "0001.states.1")
     _method, url, data, headers = aioclient_mock.mock_calls[0]
-    assert url.query["query"] == "INSERT INTO states FORMAT JSONEachRow"
+    assert url.query["query"] == "INSERT INTO `states` FORMAT JSONEachRow"
     assert url.query["database"] == "db"
     assert url.query["insert_deduplication_token"] == "0001.states.1"
     assert data == b"gzipped"
     assert headers["Content-Encoding"] == "gzip"
     assert headers["X-ClickHouse-User"] == "ha"
     assert headers["X-ClickHouse-Key"] == "pw"
+
+
+@pytest.mark.parametrize("table", ["system.users", "states FORMAT CSV; --", "", "STATES"])
+async def test_insert_refuses_unknown_tables(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, table: str
+) -> None:
+    aioclient_mock.post(URL, text="")
+    with pytest.raises(ValueError, match="unknown table"):
+        await _client(hass).insert(table, b"gzipped", "0001.x.1")
+    assert aioclient_mock.call_count == 0
+
+
+@pytest.mark.parametrize(
+    ("url", "in_clear"),
+    [
+        ("https://clickhouse.example.com", False),
+        ("https://192.168.1.20:8443", False),
+        ("http://127.0.0.1:8123", False),
+        ("http://127.0.0.2:8123", False),
+        ("http://[::1]:8123", False),
+        ("http://localhost:8123", False),
+        ("http://192.168.1.20:8123", True),
+        ("http://clickhouse.lan:8123", True),
+        ("HTTP://clickhouse.lan:8123", True),
+    ],
+)
+def test_sends_credentials_in_clear(url: str, in_clear: bool) -> None:
+    assert sends_credentials_in_clear(url) is in_clear
 
 
 async def test_error_carries_clickhouse_code(

@@ -221,3 +221,49 @@ async def test_remove_entry_deletes_spool(
     await hass.config_entries.async_remove(config_entry.entry_id)
     await hass.async_block_till_done()
     assert not spool_dir.exists()
+
+
+async def test_plain_http_to_another_host_raises_a_repair_issue(
+    hass: HomeAssistant, spool_dir: Path, clickhouse: AsyncMock
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            "url": "http://192.168.1.20:8123",
+            "username": "ha",
+            "password": "pw",
+            "database": "db",
+            "verify_ssl": True,
+        },
+    )
+    await _setup(hass, entry)
+    # Recording is not interrupted.
+    hass.states.async_set("sensor.lan", "1")
+    await hass.async_block_till_done()
+    await entry.runtime_data.async_flush()
+    await _until(lambda: not list(spool_dir.glob("*.jsonl.gz")))
+    assert "sensor.lan" in {row["entity_id"] for row in _inserted(clickhouse, "states")}
+
+    issue_id = f"credentials_in_clear_{entry.entry_id}"
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    assert issue is not None
+    assert issue.severity is ir.IssueSeverity.WARNING
+
+    # Moving to https clears the issue on the next setup.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "url": "https://clickhouse.example.com"}
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_https_and_loopback_raise_no_transport_issue(
+    hass: HomeAssistant, config_entry: MockConfigEntry, spool_dir: Path, clickhouse: AsyncMock
+) -> None:
+    await _setup(hass, config_entry)
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, f"credentials_in_clear_{config_entry.entry_id}")
+        is None
+    )

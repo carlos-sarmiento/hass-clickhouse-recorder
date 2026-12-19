@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+from homeassistant.components.recorder.db_schema import StateAttributes
+from homeassistant.const import MATCH_ALL
 from homeassistant.core import Context, Event, EventOrigin, State
 from homeassistant.helpers import json as ha_json
 
@@ -67,6 +69,76 @@ def test_removed_state_row() -> None:
     assert row["last_updated"] == row["last_changed"] == "2026-10-16 12:00:01.250000"
     assert row["origin"] == "REMOTE"
     assert row["context_user_id"] == ""
+
+
+def _changed(state: State) -> Event:
+    return Event(
+        "state_changed",
+        {"entity_id": state.entity_id, "old_state": None, "new_state": state},
+        time_fired_timestamp=FIRED.timestamp(),
+    )
+
+
+def test_state_row_drops_tokens_and_always_unrecorded_attributes() -> None:
+    state = State(
+        "camera.porch",
+        "idle",
+        {
+            "access_token": "abc123",
+            "entity_picture": "/api/camera_proxy/camera.porch?token=abc123",
+            "attribution": "Data provided by someone",
+            "restored": True,
+            "supported_features": 3,
+            "friendly_name": "Porch",
+        },
+    )
+    assert rows.meteorjson.loads(state_row(_changed(state))["attributes"]) == {
+        "friendly_name": "Porch"
+    }
+
+
+@pytest.mark.parametrize(
+    ("unrecorded", "expected"),
+    [
+        (
+            # MediaPlayerEntity's own list includes entity_picture.
+            frozenset({"media_position", "entity_picture"}),
+            {
+                "friendly_name": "Den",
+                "device_class": "tv",
+                "state_class": "measurement",
+                "volume_level": 0.4,
+            },
+        ),
+        (
+            frozenset({MATCH_ALL}),
+            {"friendly_name": "Den", "device_class": "tv", "state_class": "measurement"},
+        ),
+    ],
+)
+def test_state_row_honours_entity_unrecorded_attributes(
+    unrecorded: frozenset[str], expected: dict[str, object]
+) -> None:
+    state = State(
+        "media_player.den",
+        "playing",
+        {
+            "friendly_name": "Den",
+            "device_class": "tv",
+            "state_class": "measurement",
+            "volume_level": 0.4,
+            "media_position": 12,
+            "entity_picture": "/api/media_player_proxy/media_player.den?token=t",
+        },
+        state_info={"unrecorded_attributes": unrecorded},
+    )
+    event = _changed(state)
+    recorded = rows.meteorjson.loads(state_row(event)["attributes"])
+    assert recorded == expected
+    # Same result as the official recorder's own attribute filter.
+    assert recorded == rows.meteorjson.loads(
+        StateAttributes.shared_attrs_bytes_from_event(event, None)
+    )
 
 
 def test_event_row_survives_unserializable_data() -> None:

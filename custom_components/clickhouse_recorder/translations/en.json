@@ -12,7 +12,7 @@
           "verify_ssl": "Verify TLS certificate"
         },
         "data_description": {
-          "url": "Base URL of the ClickHouse HTTP interface, including the scheme and port",
+          "url": "Base URL of the ClickHouse HTTP interface, including the scheme and port, for example https://clickhouse.example.com:8443. Use https: with plain http the password is sent unencrypted to any host other than this one.",
           "database": "Existing database the user may create tables in"
         }
       },
@@ -74,6 +74,10 @@
     "rows_dropped": {
       "title": "ClickHouse Recorder discarded rows",
       "description": "{rows} rows were discarded because the on-disk backlog exceeded its size limit or could not be written. Those rows are missing from ClickHouse. Check why ClickHouse was unreachable, or raise the backlog limit in the integration options."
+    },
+    "credentials_in_clear": {
+      "title": "ClickHouse password is sent unencrypted",
+      "description": "ClickHouse Recorder reaches ClickHouse at {url} over plain http, so the ClickHouse username and password cross the network unencrypted with every request. Recording continues. Put ClickHouse behind https (for example a TLS-terminating proxy) and change the URL with Reconfigure on the integration."
     },
     "segment_quarantined": {
       "title": "ClickHouse rejected recorded rows",

@@ -1,6 +1,6 @@
 [project]
 name = "hass-clickhouse-recorder"
-version = "2026.12.10"
+version = "2026.12.19"
 description = "Home Assistant integration that records states and events into ClickHouse"
 readme = "README.md"
 license = "AGPL-3.0-or-later"

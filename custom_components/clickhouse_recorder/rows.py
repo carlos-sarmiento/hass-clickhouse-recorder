@@ -8,11 +8,38 @@ from datetime import datetime
 from typing import Any
 
 import meteorjson
-from homeassistant.const import ATTR_ENTITY_ID
-from homeassistant.core import Context, Event
+from homeassistant.const import ATTR_ENTITY_ID, MATCH_ALL, EntityStateAttribute
+from homeassistant.core import Context, Event, State
 from homeassistant.helpers.json import json_encoder_default
 
 _LOGGER = logging.getLogger(__name__)
+
+# Attributes the official recorder never stores for any entity
+# (homeassistant.components.recorder.const.ALL_DOMAIN_EXCLUDE_ATTRS), plus the
+# two that carry short-lived credentials: camera access tokens, and entity
+# pictures, which for cameras, media players and images are proxy URLs with a
+# token in the query string. Those two are dropped for every entity, also for
+# ones whose integration does not list them as unrecorded.
+ALWAYS_UNRECORDED_ATTRIBUTES: frozenset[str] = frozenset(
+    {
+        EntityStateAttribute.ATTRIBUTION,
+        EntityStateAttribute.RESTORED,
+        EntityStateAttribute.SUPPORTED_FEATURES,
+        EntityStateAttribute.ENTITY_PICTURE,
+        "access_token",
+    }
+)
+
+# Attributes kept when an entity marks all of its attributes unrecorded with
+# MATCH_ALL (homeassistant.components.recorder.db_schema._MATCH_ALL_KEEP).
+MATCH_ALL_KEEP_ATTRIBUTES: frozenset[str] = frozenset(
+    {
+        EntityStateAttribute.DEVICE_CLASS,
+        EntityStateAttribute.UNIT_OF_MEASUREMENT,
+        EntityStateAttribute.FRIENDLY_NAME,
+        "state_class",
+    }
+)
 
 
 def format_timestamp(value: datetime) -> str:
@@ -33,6 +60,30 @@ def to_json(value: Any) -> str:
     except TypeError, ValueError:
         _LOGGER.debug("Falling back to lossy JSON for %r", value)
         return json.dumps(value, default=str)
+
+
+def recorded_attributes(state: State) -> dict[str, Any]:
+    """Return the attributes the official recorder would store for a state.
+
+    Mirrors StateAttributes.shared_attrs_bytes_from_event: the entity's own
+    unrecorded attributes (Entity._unrecorded_attributes and its component's
+    _entity_component_unrecorded_attributes, which reach the state through
+    state_info) are dropped on top of the attributes no entity records.
+    """
+    unrecorded: frozenset[str] = frozenset()
+    if state.state_info:
+        unrecorded = state.state_info["unrecorded_attributes"]
+    if MATCH_ALL in unrecorded:
+        return {
+            key: value
+            for key, value in state.attributes.items()
+            if key in MATCH_ALL_KEEP_ATTRIBUTES
+        }
+    return {
+        key: value
+        for key, value in state.attributes.items()
+        if key not in ALWAYS_UNRECORDED_ATTRIBUTES and key not in unrecorded
+    }
 
 
 def _context_columns(context: Context) -> dict[str, str]:
@@ -63,7 +114,7 @@ def state_row(event: Event) -> dict[str, Any]:
     return {
         "entity_id": new_state.entity_id,
         "state": new_state.state,
-        "attributes": to_json(new_state.attributes),
+        "attributes": to_json(recorded_attributes(new_state)),
         "removed": False,
         "last_changed": format_timestamp(new_state.last_changed),
         "last_updated": format_timestamp(new_state.last_updated),

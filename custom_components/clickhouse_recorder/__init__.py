@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entityfilter import (
     CONF_EXCLUDE_DOMAINS as FILTER_EXCLUDE_DOMAINS,
@@ -23,7 +25,7 @@ from homeassistant.helpers.entityfilter import (
 )
 from homeassistant.helpers.entityfilter import convert_filter
 
-from .clickhouse import ClickHouseClient
+from .clickhouse import ClickHouseClient, sends_credentials_in_clear
 from .const import (
     CONF_DATABASE,
     CONF_EXCLUDE_DOMAINS,
@@ -31,10 +33,14 @@ from .const import (
     CONF_EXCLUDE_EVENT_TYPES,
     CONF_MAX_SPOOL_MB,
     DEFAULT_MAX_SPOOL_MB,
+    DOMAIN,
+    ISSUE_CREDENTIALS_IN_CLEAR,
     SPOOL_DIRECTORY,
 )
 from .recorder import ClickHouseRecorder
 from .spool import Spool
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
@@ -46,12 +52,39 @@ def spool_directory(hass: HomeAssistant, entry: ConfigEntry) -> Path:
     return Path(hass.config.path(".storage", SPOOL_DIRECTORY, entry.entry_id))
 
 
+def _async_check_transport(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Warn, without refusing to record, when the password travels unencrypted.
+
+    Plain http to another machine is allowed so existing LAN setups keep
+    working, but it is surfaced as a repair issue until the entry moves to
+    https or a loopback address.
+    """
+    issue_id = f"{ISSUE_CREDENTIALS_IN_CLEAR}_{entry.entry_id}"
+    if not sends_credentials_in_clear(entry.data[CONF_URL]):
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    _LOGGER.warning(
+        "%s is plain http; the ClickHouse password is sent unencrypted. Use https",
+        entry.data[CONF_URL],
+    )
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_CREDENTIALS_IN_CLEAR,
+        translation_placeholders={"url": entry.data[CONF_URL]},
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ClickHouseRecorderConfigEntry) -> bool:
     """Start recording.
 
     Setup never waits for ClickHouse: while it is unreachable rows are spooled
     to disk and sent once it returns.
     """
+    _async_check_transport(hass, entry)
     client = ClickHouseClient(
         async_get_clientsession(hass, entry.data[CONF_VERIFY_SSL]),
         entry.data[CONF_URL],
@@ -93,4 +126,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ClickHouseRecorderConfi
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Delete the spool of a removed entry, including unsent rows."""
+    ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_CREDENTIALS_IN_CLEAR}_{entry.entry_id}")
     await hass.async_add_executor_job(shutil.rmtree, spool_directory(hass, entry), True)

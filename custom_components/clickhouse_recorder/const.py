@@ -40,3 +40,4 @@ SIGNAL_STATS_UPDATED: Final = f"{DOMAIN}_stats_updated"
 
 ISSUE_ROWS_DROPPED: Final = "rows_dropped"
 ISSUE_SEGMENT_QUARANTINED: Final = "segment_quarantined"
+ISSUE_CREDENTIALS_IN_CLEAR: Final = "credentials_in_clear"

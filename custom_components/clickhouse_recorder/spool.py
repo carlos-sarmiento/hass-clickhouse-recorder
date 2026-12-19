@@ -17,6 +17,13 @@ from typing import Any
 
 import meteorjson
 
+from .const import TABLES
+
+# Spooled rows hold every recorded state and event, so only Home Assistant's
+# own user may read them, whatever the process umask.
+_DIRECTORY_MODE = 0o700
+_FILE_MODE = 0o600
+
 _SUFFIX = ".jsonl.gz"
 _TMP_SUFFIX = ".tmp"
 _QUARANTINE = "quarantine"
@@ -44,7 +51,7 @@ class Segment:
             return None
         sequence, _, rest = path.name.removesuffix(_SUFFIX).partition(".")
         table, _, rows = rest.partition(".")
-        if not (sequence.isdigit() and table and rows.isdigit()):
+        if not (sequence.isdigit() and table in TABLES and rows.isdigit()):
             return None
         try:
             size = path.stat().st_size
@@ -72,9 +79,19 @@ class Spool:
 
     def prepare(self) -> None:
         """Create the directory and discard writes interrupted by a crash."""
-        self.directory.mkdir(parents=True, exist_ok=True)
+        self.directory.parent.mkdir(mode=_DIRECTORY_MODE, parents=True, exist_ok=True)
+        self.directory.mkdir(mode=_DIRECTORY_MODE, exist_ok=True)
+        # Tighten spools created by earlier versions under the default umask.
+        self.directory.chmod(_DIRECTORY_MODE)
+        quarantine = self.directory / _QUARANTINE
+        if quarantine.is_dir():
+            quarantine.chmod(_DIRECTORY_MODE)
+            for path in quarantine.glob(f"*{_SUFFIX}"):
+                path.chmod(_FILE_MODE)
         for path in self.directory.glob(f"*{_TMP_SUFFIX}"):
             path.unlink(missing_ok=True)
+        for path in self.directory.glob(f"*{_SUFFIX}"):
+            path.chmod(_FILE_MODE)
         existing = self.segments()
         if existing:
             self._last_sequence = existing[-1].sequence
@@ -89,7 +106,8 @@ class Spool:
         self._last_sequence = max(time.time_ns(), self._last_sequence + 1)
         final = self.directory / f"{self._last_sequence:020d}.{table}.{len(lines)}{_SUFFIX}"
         temporary = final.with_name(final.name + _TMP_SUFFIX)
-        with temporary.open("wb") as handle:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _FILE_MODE)
+        with os.fdopen(descriptor, "wb") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
@@ -123,7 +141,7 @@ class Spool:
     def quarantine(self, segment: Segment) -> Path:
         """Move a segment ClickHouse keeps rejecting out of the queue."""
         target_directory = self.directory / _QUARANTINE
-        target_directory.mkdir(exist_ok=True)
+        target_directory.mkdir(mode=_DIRECTORY_MODE, exist_ok=True)
         target = target_directory / segment.path.name
         segment.path.replace(target)
         return target

@@ -10,7 +10,9 @@ ClickHouse keeps the complete long-term history for analysis.
 
 1. The integration listens to every event on the Home Assistant event bus,
    the same way the official recorder does. `state_changed` events become rows
-   in `states`; every other event becomes a row in `events`.
+   in `states`; every other event becomes a row in `events`. Like the
+   official recorder, `states` leaves out the attributes Home Assistant marks
+   as unrecorded (see [Attributes that are not recorded](#attributes-that-are-not-recorded)).
 2. Rows are buffered in memory and written to an on-disk spool every two
    seconds (or every 10,000 rows) under
    `<config>/.storage/clickhouse_recorder/<entry_id>/`.
@@ -87,9 +89,16 @@ CREATE USER home_assistant IDENTIFIED WITH sha256_password BY '...';
 GRANT ALL ON home_assistant.* TO home_assistant;
 ```
 
-Use the ClickHouse HTTP interface URL, for example
+Use the ClickHouse HTTP interface URL over https, for example
 `https://clickhouse.example.com` behind a TLS-terminating proxy, or
-`http://host:8123` directly.
+ClickHouse's own HTTPS port (`https://host:8443`). The username and password
+travel in request headers with every write, so plain http exposes them to
+anyone on the network path.
+
+Plain `http://` is still accepted, because it is the only option for some
+setups. To a loopback address such as `http://127.0.0.1:8123` it is fine. To
+any other host the integration records normally but logs a warning and raises
+a repair issue until the URL is changed to https with **Reconfigure**.
 
 ## Options
 
@@ -106,6 +115,18 @@ other way around.
 
 When the spool exceeds its limit, the oldest batches are discarded and a
 repair issue reports how many rows were lost.
+
+### Attributes that are not recorded
+
+`states.attributes` holds the same attributes the official recorder stores:
+
+- `attribution`, `restored` and `supported_features` are never recorded.
+- `entity_picture` and `access_token` are never recorded. For cameras, media
+  players and images they carry short-lived access tokens.
+- Each entity's own unrecorded attributes are left out, for example a media
+  player's position or a light's supported color modes. An entity that marks
+  all its attributes unrecorded keeps only `device_class`,
+  `unit_of_measurement`, `friendly_name` and `state_class`.
 
 ## Entities
 
