@@ -23,11 +23,6 @@ jobs:
           CLICKHOUSE_USER: home_assistant
           CLICKHOUSE_PASSWORD: ci-only-password
           CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
-        options: >-
-          --health-cmd "wget -qO- http://127.0.0.1:8123/ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     env:
       CLICKHOUSE_TEST_URL: http://127.0.0.1:8123
       CLICKHOUSE_TEST_USER: home_assistant
@@ -38,6 +33,11 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Install dependencies
         run: uv sync --locked --group dev --group homeassistant
+      # The ClickHouse image has no shell, so a Docker health check cannot run in it.
+      - name: Wait for ClickHouse
+        run: >-
+          curl --fail --silent --show-error --retry 60 --retry-delay 2
+          --retry-all-errors --max-time 5 "$CLICKHOUSE_TEST_URL/ping"
       - name: Run checks
         run: ./scripts/ci-local.sh
 

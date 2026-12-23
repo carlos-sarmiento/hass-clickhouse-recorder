@@ -42,6 +42,9 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+# hassfest rejects literal URLs in strings.json, so the form text takes this as a placeholder.
+_EXAMPLE_URL = "https://clickhouse.example.com:8443"
+
 _LIST_SELECTOR = SelectSelector(SelectSelectorConfig(options=[], multiple=True, custom_value=True))
 
 
@@ -110,6 +113,7 @@ class ClickHouseRecorderConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=_connection_schema(user_input or {}),
             errors=errors,
+            description_placeholders={"example_url": _EXAMPLE_URL},
         )
 
     async def async_step_reconfigure(
